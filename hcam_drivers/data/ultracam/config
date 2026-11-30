@@ -38,8 +38,8 @@ templates_from_server = 1
 #
 # ===========================================
 # The URLs of the ULTRACAM camera and data servers
-http_camera_server = http://localhost:9980/
-http_data_server = http://localhost:9981/
+http_camera_server = http://192.168.1.2:9980/
+http_data_server = http://192.168.1.2:9981/
 # Directory of local application templates. Leave empty to use the
 # templates supplied with hcam_widgets
 template_dir = ""
