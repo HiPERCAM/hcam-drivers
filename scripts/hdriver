@@ -16,17 +16,17 @@ from twisted.internet.defer import inlineCallbacks, returnValue
 
 from hcam_widgets.globals import Container
 import hcam_widgets.widgets as w
-from hcam_widgets import hcam
-from hcam_widgets.misc import execCommand, FifoThread, isPoweredOn, isOnline
+from hcam_widgets.hipercam import widgets as hcam
+from hcam_widgets.hipercam.tools import (execCommand, isPoweredOn, isOnline,
+                                         createJSON, saveJSON)
 from hcam_widgets.tkutils import addStyle
-from hcam_widgets.hardware.slide import SlideFrame
-from hcam_widgets.hardware.ccds import CCDTempFrame
-from hcam_widgets.hardware import CCDInfoWidget
-from hcam_widgets.compo.widgets import COMPOControlWidget
+from hcam_widgets.hipercam.hardware.slide import SlideFrame
+from hcam_widgets.hipercam.hardware.ccds import CCDTempFrame
+from hcam_widgets.hipercam.hardware import CCDInfoWidget
+from hcam_widgets.hipercam.compo.widgets import COMPOControlWidget
 
 from hcam_drivers.utils.rtplot import RtplotFactory
-from hcam_drivers.config import (load_config, write_config,
-                                 check_user_dir, dump_app)
+from hcam_drivers.config import load_config, write_config, check_user_dir
 
 txaio.use_twisted()
 if not six.PY3:
@@ -43,6 +43,15 @@ Python GUI for HiperCAM
 
 Author: Stuart Littlefair
 """
+
+
+@inlineCallbacks
+def dump_app(g):
+    """
+    Dump current application settings to backup
+    """
+    json_string = yield createJSON(g, full=False)
+    saveJSON(g, json_string, backup=True)
 
 
 class GUI(tk.Tk):
@@ -95,13 +104,13 @@ class GUI(tk.Tk):
         self.globals.rpars = hcam.RunPars(rhs)
 
         # Info (run number, frame number, exposure time)
-        self.globals.info = w.InfoFrame(lhs)
+        self.globals.info = hcam.InfoFrame(lhs)
 
         # container frame for switch options (observe, fps and setup)
         topLhsFrame = tk.Frame(lhs)
         self.globals.fpslide = SlideFrame(topLhsFrame, show_mimic=False)
         self.globals.tecs = CCDTempFrame(topLhsFrame)
-        self.globals.setup = w.InstSetup(topLhsFrame)
+        self.globals.setup = hcam.InstSetup(topLhsFrame)
         self.globals.observe = hcam.Observe(topLhsFrame)
 
         # counts and S/N frame
@@ -117,7 +126,7 @@ class GUI(tk.Tk):
         self.globals.compo_hw = COMPOControlWidget(self)
 
         # add switcher
-        switch = w.Switch(topLhsFrame)
+        switch = hcam.Switch(topLhsFrame)
         # pack switch and setup widget
         switch.pack(pady=5, anchor=tk.W)
         self.globals.setup.pack(pady=5, anchor=tk.W)

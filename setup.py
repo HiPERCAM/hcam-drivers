@@ -20,7 +20,7 @@ requirements = [
     "twisted",
     "configobj",
     "tqdm",
-    "hcam_widgets>=1.1.2",
+    "hcam_widgets>=2.0.0",
     "hcam_devices>=1.1.1",
 ]
 if sys.version_info[0] == 2:
@@ -36,13 +36,13 @@ test_requirements = [
 scripts = [
     fname
     for fname in glob.glob(os.path.join("scripts", "*"))
-    if os.path.basename(fname) != "README.rst"
+    if os.path.isfile(fname) and os.path.basename(fname) != "README.rst"
 ]
 
 setup(
     name="hcam_drivers",
     version="1.4.1",
-    description="Observation planning and finding charts for HiPerCAM",
+    description="Instrument control GUIs for HiPERCAM and ULTRACAM",
     long_description=readme + "\n\n" + history,
     author="Stuart Littlefair",
     author_email="s.littlefair@shef.ac.uk",
@@ -51,6 +51,7 @@ setup(
     packages=["hcam_drivers", "hcam_drivers.utils"],
     package_dir={"hcam_drivers": "hcam_drivers"},
     include_package_data=True,
+    package_data={"hcam_drivers": ["data/*/*"]},
     scripts=scripts,
     install_requires=requirements,
     license="MIT license",

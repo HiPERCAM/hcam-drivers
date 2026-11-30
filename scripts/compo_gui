@@ -6,7 +6,7 @@ from autobahn.twisted.component import Component, run
 from autobahn.twisted.wamp import ApplicationSession
 from hcam_drivers.config import load_config
 from hcam_widgets.globals import Container
-from hcam_widgets.compo.widgets import COMPOManualWidget
+from hcam_widgets.hipercam.compo.widgets import COMPOManualWidget
 from hcam_widgets.tkutils import addStyle
 from twisted.internet import reactor, tksupport
 from twisted.internet.defer import inlineCallbacks

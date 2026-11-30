@@ -1,0 +1,396 @@
+#!/usr/bin/env python
+"""
+Python GUI for ULTRACAM, a port of the Java Udriver.
+
+The configuration is read from ~/.udriver/config, or from the example
+configuration in the package if that does not exist, and is written back
+to ~/.udriver/config on quitting.
+"""
+from __future__ import print_function, division, unicode_literals
+
+import argparse
+import logging
+import tkinter as tk
+from queue import Empty
+from tkinter import filedialog, messagebox
+
+from twisted.internet import reactor, tksupport
+from twisted.internet.defer import inlineCallbacks
+
+from hcam_widgets.globals import Container
+import hcam_widgets.widgets as w
+from hcam_widgets.logs import Logger
+from hcam_widgets.tkutils import addStyle
+from hcam_widgets.ultracam.widgets import (
+    CountsFrame,
+    InstPars,
+    InstSetup,
+    Observe,
+    RunPars,
+    save_last_application,
+    startup,
+)
+
+from hcam_drivers.utils.rtplot import RtplotFactory
+from hcam_drivers.config import load_config, write_config, check_user_dir
+
+INSTRUMENT = "ultracam"
+
+# Telescopes udriver offers. Others ULTRACAM has been used on are
+# historical, and can be added back if needed.
+TELESCOPES = ["NTT_CUBE"]
+
+usage = """
+Python GUI for ULTRACAM
+
+Author: Stuart Littlefair
+"""
+
+
+class PanelSwitch(tk.Frame):
+    """
+    Radio buttons to switch between panels shown in the same place, as in
+    hdriver. Plain Tk widgets are used rather than a ttk.Notebook so that
+    they take the GUI's colours.
+
+    The panels must be children of the same master as the switch; they are
+    gridded in ``row`` of the master, column 0. The row is kept tall enough
+    for the largest panel, and the panel shown stretches to fill it, so the
+    layout does not jump when switching.
+    """
+
+    def __init__(self, master, panels, row):
+        tk.Frame.__init__(self, master)
+        g = self.master.winfo_toplevel().globals
+        self.panels = dict(panels)
+        self.row = row
+        self.val = tk.StringVar(value=panels[0][0])
+        for col, (label, _) in enumerate(panels):
+            tk.Radiobutton(
+                self,
+                text=label,
+                variable=self.val,
+                value=label,
+                font=g.ENTRY_FONT,
+                command=self._changed,
+            ).grid(row=0, column=col, sticky=tk.W)
+        self._changed()
+
+    def _changed(self):
+        selected = self.val.get()
+        for label, panel in self.panels.items():
+            if label == selected:
+                panel.grid(
+                    row=self.row,
+                    column=0,
+                    sticky=tk.N + tk.S + tk.E + tk.W,
+                    padx=10,
+                    pady=5,
+                )
+            else:
+                panel.grid_remove()
+        self.after_idle(self._fix_size)
+
+    def _fix_size(self):
+        # make sure hidden panels have worked out their size
+        self.update_idletasks()
+        height = max(panel.winfo_reqheight() for panel in self.panels.values())
+        self.master.rowconfigure(self.row, minsize=height + 10)
+
+    def setExpertLevel(self):
+        # the panels change size with the expert level
+        self.after_idle(self._fix_size)
+
+
+class GUI(tk.Tk):
+    """
+    The main window of udriver.
+    """
+
+    def __init__(self):
+        tk.Tk.__init__(self)
+
+        # add a container object
+        g = self.globals = Container(telescope_names=TELESCOPES)
+
+        # load config
+        g.cpars = dict()
+        # a logger to the terminal for problems reading the config,
+        # replaced by the GUI loggers below
+        g.clog = Logger("udriver")
+        load_config(g, INSTRUMENT)
+        self._check_config()
+
+        if g.cpars["debug"]:
+            logging.basicConfig(level=logging.DEBUG)
+        else:
+            logging.basicConfig(level=logging.INFO)
+
+        # style
+        addStyle(self)
+
+        # define frames for LHS and RHS, and bottom
+        lhs = tk.Frame(self)
+        rhs = tk.Frame(self)
+        bottom = tk.Frame(self)
+
+        # Now we make the various widgets. The loggers come first as
+        # all the others report through them.
+
+        # command log
+        g.clog = w.LabelGuiLogger("CMM", bottom, 5, 56, "Command log")
+        # server response log
+        g.rlog = w.LabelGuiLogger("RSP", bottom, 5, 56, "Response log")
+
+        # instrument setup and observing panels, one shown at a time
+        g.setup = InstSetup(lhs)
+        g.observe = Observe(lhs)
+        self.switch = PanelSwitch(
+            lhs, [("Instrument setup", g.setup), ("Observing", g.observe)], row=1
+        )
+
+        # Instrument params
+        g.ipars = InstPars(rhs)
+
+        # Run parameters
+        g.rpars = RunPars(rhs)
+
+        # counts and S/N frame
+        g.count = CountsFrame(lhs)
+
+        # astronomical info
+        g.astro = w.AstroFrame(lhs)
+
+        # Panels fill the width of their column so their edges line up
+        ew = tk.W + tk.E + tk.N
+        pad = dict(padx=10, pady=5)
+
+        # format the LHS
+        lhs.columnconfigure(0, weight=1)
+        self.switch.grid(row=0, column=0, sticky=tk.W, padx=10)
+        # row 1 holds the switched panels, gridded by the switch
+        g.count.grid(row=2, column=0, sticky=ew, **pad)
+        g.astro.grid(row=3, column=0, sticky=ew, **pad)
+
+        # format the RHS. The run parameters stretch down so that the
+        # bottoms of the two columns line up
+        rhs.columnconfigure(0, weight=1)
+        rhs.rowconfigure(1, weight=1)
+        g.ipars.grid(row=0, column=0, sticky=ew, **pad)
+        g.rpars.grid(row=1, column=0, sticky=tk.N + tk.S + tk.E + tk.W, **pad)
+
+        # format the bottom: the two logs share the width equally
+        bottom.columnconfigure(0, weight=1, uniform="log")
+        bottom.columnconfigure(1, weight=1, uniform="log")
+        g.clog.grid(row=0, column=0, sticky=tk.N + tk.S + tk.E + tk.W, **pad)
+        g.rlog.grid(row=0, column=1, sticky=tk.N + tk.S + tk.E + tk.W, **pad)
+
+        # now add the LHS, RHS and bottom frames
+        self.columnconfigure(0, weight=1)
+        self.columnconfigure(1, weight=1)
+        self.rowconfigure(1, weight=1)
+        nsew = tk.N + tk.S + tk.E + tk.W
+        lhs.grid(row=0, column=0, sticky=nsew, padx=5, pady=5)
+        rhs.grid(row=0, column=1, sticky=nsew, padx=5, pady=5)
+        bottom.grid(row=1, column=0, columnspan=2, sticky=nsew, padx=5, pady=5)
+
+        self._make_menus()
+
+        # configure
+        self.title("udriver")
+        self.protocol("WM_DELETE_WINDOW", self.ask_quit)
+        self.createcommand("::tk::mac::Quit", self.ask_quit)
+
+        # update the counts and run checks
+        g.count.update()
+        g.ipars.check()
+
+        # check application directories
+        check_user_dir(g, INSTRUMENT)
+
+        # rtplot server. will be enabled by "check" if enabled
+        self.server = None
+
+        # File logging
+        if g.cpars["file_logging_on"]:
+            # bizarrely, file dialog does not close on OS X
+            # the updating of the root Tk object
+            # fixes this.
+            self.check()
+            g.logfile = filedialog.asksaveasfilename(
+                initialdir=g.cpars["log_file_directory"],
+                defaultextension=".log",
+                filetypes=[("log files", ".log")],
+                title="Name of log file",
+            )
+            if g.logfile:
+                g.clog.update(g.logfile)
+                g.rlog.update(g.logfile)
+            else:
+                g.clog.info("Will not log to file")
+        else:
+            g.clog.warn("Logging to a file is disabled")
+
+        # update
+        self.check()
+
+    def _check_config(self):
+        """
+        Sorts out config values that the widgets cannot use as they are.
+        """
+        g = self.globals
+        tel = g.cpars.get("telins_name")
+        if tel not in g.TINS:
+            g.clog.warn(
+                "Telescope '{}' is not supported; using {}".format(tel, TELESCOPES[0])
+            )
+            g.cpars["telins_name"] = TELESCOPES[0]
+
+        # an empty template directory means the templates supplied with
+        # hcam_widgets, which the widgets use if the key is absent
+        if not g.cpars.get("template_dir"):
+            g.cpars.pop("template_dir", None)
+
+    def _make_menus(self):
+        g = self.globals
+
+        # keep references to the menu variables: otherwise they can be
+        # garbage collected, deleting them from Tcl
+        self._menu_vars = []
+
+        def boolean(flag):
+            var = w.Boolean(self, flag)
+            self._menu_vars.append(var)
+            return var
+
+        menubar = tk.Menu(self)
+
+        # file menu
+        fileMenu = tk.Menu(menubar, tearoff=0)
+        fileMenu.add_command(label="Quit", command=self.ask_quit)
+        menubar.add_cascade(label="File", menu=fileMenu)
+
+        # settings menu
+        settingsMenu = tk.Menu(menubar, tearoff=0)
+
+        # expert level
+        expertMenu = w.ExpertMenu(
+            settingsMenu, g.setup, g.observe, g.ipars, self.switch
+        )
+        settingsMenu.add_cascade(label="Expert", menu=expertMenu)
+
+        # telescope chooser
+        telChooser = w.TelChooser(settingsMenu, g)
+        settingsMenu.add_cascade(label="Telescope", menu=telChooser)
+
+        # boolean switches
+        settingsMenu.add_checkbutton(
+            label="ULTRACAM servers on", variable=boolean("ucam_server_on")
+        )
+        settingsMenu.add_checkbutton(
+            label="Templates from server", variable=boolean("templates_from_server")
+        )
+        self._rtplot_var = boolean("rtplot_server_on")
+        settingsMenu.add_checkbutton(label="Rtplot server on", variable=self._rtplot_var)
+        menubar.add_cascade(label="Settings", menu=settingsMenu)
+
+        # stick the menubar in place
+        self.config(menu=menubar)
+
+    @inlineCallbacks
+    def ask_quit(self):
+        """
+        Shutdown routine
+        """
+        g = self.globals
+        if g.cpars["confirm_on_quit"] and not messagebox.askokcancel(
+            "Quit", "Really quit udriver?"
+        ):
+            print("OK - I will not quit")
+            return
+
+        # save the current setup, to be restored next time, and the config
+        try:
+            yield save_last_application(g)
+        except Exception as err:
+            g.clog.warn("Failed to save the current settings: " + str(err))
+        write_config(g, INSTRUMENT)
+
+        if self.server is not None:
+            self.server.stopListening()
+            self.server = None
+
+        # cancel pending callbacks. Each must be cancelled through the widget
+        # that scheduled it, or destroying that widget fails
+        for widget, attr in ((self, "_after_id"), (g.astro, "after_id")):
+            try:
+                widget.after_cancel(getattr(widget, attr))
+            except Exception:
+                pass
+
+        tksupport.uninstall()
+        self.destroy()
+        reactor.stop()
+
+        # be nice on exit
+        print("\nThank you for using udriver")
+
+    def check(self):
+        """
+        Run regular checks of FIFO queue which stores exceptions raised in threads
+
+        Also check to see if we should start rtplot server
+        """
+        g = self.globals
+        try:
+            exc = g.FIFO.get(block=False)
+        except Empty:
+            pass
+        else:
+            name, error, tback = exc
+            g.clog.warn("Error in thread {}: {}".format(name, error))
+            g.clog.debug(tback)
+
+        if self.server is None and g.cpars["rtplot_server_on"]:
+            self.startRtplotServer()
+        elif self.server is not None and not g.cpars["rtplot_server_on"]:
+            g.clog.info("Shutting down rtplot server")
+            self.server.stopListening()
+            self.server = None
+
+        # schedule next check
+        self._after_id = self.after(2000, self.check)
+
+    def startRtplotServer(self):
+        """
+        Starts up the server to handle GET requests from rtplot
+        """
+        g = self.globals
+        factory = RtplotFactory(g.ipars, g)
+        try:
+            self.server = reactor.listenTCP(g.cpars["rtplot_server_port"], factory)
+        except Exception as err:
+            g.clog.warn("Could not start rtplot server: " + str(err))
+            # untick the menu item, which also switches off the config flag
+            self._rtplot_var.set(0)
+        else:
+            g.clog.info(
+                "rtplot server listening on port {}".format(
+                    g.cpars["rtplot_server_port"]
+                )
+            )
+
+
+if __name__ == "__main__":
+
+    # command-line parameters
+    parser = argparse.ArgumentParser(description=usage)
+    parser.parse_args()
+
+    # The main window.
+    gui = GUI()
+    tksupport.install(gui)
+
+    # restore the last settings and check for a run in progress once running
+    reactor.callWhenRunning(startup, gui.globals)
+    reactor.run()

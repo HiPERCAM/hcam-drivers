@@ -1,9 +1,30 @@
 HiperCAM Python Driver
 ===================================
 
-``hcam_drivers`` provides Python tools for interfacing with the HiperCAM high-speed
-camera. ``hcam_drivers`` is written in Python and is based on TKinter. It should be
-compatible with Python2 and Python3.
+``hcam_drivers`` provides Python tools for interfacing with the HiperCAM and
+ULTRACAM high-speed cameras. ``hcam_drivers`` is written in Python and is based
+on TKinter.
+
+Instrument GUIs
+---------------
+
+- ``hdriver``: the GUI for HiPERCAM.
+- ``udriver``: the GUI for ULTRACAM, a port of the Java Udriver.
+
+Each instrument has its own configuration, kept separate from the other's:
+
+=========== ======================= ===========================================
+Instrument  User config             Example config and specification
+=========== ======================= ===========================================
+HiPERCAM    ``~/.hdriver/config``   ``hcam_drivers/data/hipercam/``
+ULTRACAM    ``~/.udriver/config``   ``hcam_drivers/data/ultracam/``
+=========== ======================= ===========================================
+
+If there is no user config, the example config supplied with the package is
+used. The GUIs write their config back to the user config on quitting, saving
+changes made through the menus. ``udriver`` also saves the current setup to
+``~/.udriver.xml`` on quitting and restores it on starting, as the Java Udriver
+did.
 
 Installation
 ------------

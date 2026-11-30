@@ -10,7 +10,7 @@ from autobahn.twisted.component import Component, run
 from autobahn.twisted.wamp import ApplicationSession
 from hcam_widgets import widgets as w
 from hcam_widgets.globals import Container
-from hcam_widgets.hardware.slide import SlideFrame
+from hcam_widgets.hipercam.hardware.slide import SlideFrame
 from hcam_widgets.tkutils import addStyle
 from twisted.internet import reactor, tksupport
 from twisted.internet.defer import inlineCallbacks, returnValue
