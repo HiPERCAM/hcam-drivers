@@ -2,5 +2,5 @@
 
 __author__ = """Stuart Littlefair"""
 __email__ = 's.littlefair@shef.ac.uk'
-__version__ = '1.4.1'
+__version__ = '2.0.0'
 
