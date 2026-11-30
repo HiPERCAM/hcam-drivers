@@ -5,6 +5,7 @@ import os
 
 import configobj
 import pytest
+import validate
 
 from hcam_drivers import config
 
@@ -55,13 +56,24 @@ def test_ultracam_defaults(home):
     config.load_config(g, "ultracam")
     assert g.cpars["telins_name"] == "NTT_CUBE"
     assert g.cpars["ucam_server_on"] is True
-    assert g.cpars["http_camera_server"] == "http://localhost:9980/"
-    assert g.cpars["http_data_server"] == "http://localhost:9981/"
     assert g.cpars["rtplot_server_port"] == 5100
     assert g.cpars["template_dir"] == ""
     assert g.cpars["app_directory"] == "~/.udriver/apps"
     # hipercam-only keys are not present
     assert "hcam_server_on" not in g.cpars
+
+
+@pytest.mark.parametrize("instrument", ["hipercam", "ultracam"])
+def test_example_config_matches_spec(home, instrument):
+    """The example config shipped for each instrument agrees with its spec defaults."""
+    spec_defaults = configobj.ConfigObj(
+        {}, configspec=config._configspec_file(instrument)
+    )
+    spec_defaults.validate(validate.Validator())
+    g = _G()
+    config.load_config(g, instrument)
+    for key in config.config_keys(instrument):
+        assert g.cpars[key] == spec_defaults[key], key
 
 
 def test_user_config_overrides_defaults(home):
