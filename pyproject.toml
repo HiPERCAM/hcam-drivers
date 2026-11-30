@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hcam_drivers"
+version = "1.4.1"
+description = "Instrument control GUIs for HiPERCAM and ULTRACAM"
+readme = "README.rst"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Stuart Littlefair", email = "s.littlefair@shef.ac.uk" }]
+requires-python = ">=3.9"
+keywords = ["hcam_drivers", "hipercam", "ultracam"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Astronomy",
+]
+dependencies = [
+    "astropy",
+    "autobahn",
+    "configobj",
+    "hcam_devices>=1.2.2",
+    "hcam_widgets>=2.0.0",
+    "numpy",
+    "psutil",
+    "pyyaml",
+    "six",
+    "tornado",
+    "twisted",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/HiPERCAM/hcam-drivers"
+Repository = "https://github.com/HiPERCAM/hcam-drivers"
+Documentation = "https://hcam-drivers.readthedocs.io"
+
+[tool.setuptools]
+# The scripts are installed as they are, rather than as entry points,
+# since not all of them are Python (start_hicam is a shell script)
+script-files = [
+    "scripts/compo_gui",
+    "scripts/fileserver",
+    "scripts/get_gtc_json",
+    "scripts/gtc_pointing_test",
+    "scripts/gtc_tweak_focus",
+    "scripts/gtc_tweak_pointing",
+    "scripts/hdriver",
+    "scripts/slide",
+    "scripts/slide_eng",
+    "scripts/start_hicam",
+    "scripts/stop_hicam",
+    "scripts/telemetry_gui",
+    "scripts/tsync_status",
+    "scripts/udriver",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["hcam_drivers*"]
+exclude = ["hcam_drivers.utils.tests"]
+
+[tool.setuptools.package-data]
+"hcam_drivers" = ["data/*/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
