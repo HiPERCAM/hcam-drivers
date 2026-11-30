@@ -1,0 +1,44 @@
+#!/bin/sh
+# Runs udriver from this source checkout with uv, for beta testing.
+#
+# Intended to be started from a desktop launcher (see
+# install-udriver-launcher), so it:
+#  - finds uv even if the desktop session's PATH lacks ~/.local/bin
+#  - appends all output to ~/.udriver/launcher.log, since there is no terminal
+#  - pops up an error dialog if udriver fails, pointing at the log
+
+# the checkout is the parent of the directory holding this script
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+
+# uv's installer puts it in ~/.local/bin (older versions: ~/.cargo/bin)
+PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+export PATH
+
+LOGDIR="$HOME/.udriver"
+LOG="$LOGDIR/launcher.log"
+mkdir -p "$LOGDIR"
+
+error() {
+    echo "$1" >>"$LOG"
+    if command -v zenity >/dev/null 2>&1; then
+        zenity --error --title="udriver" --text="$1" 2>/dev/null
+    elif command -v xmessage >/dev/null 2>&1; then
+        xmessage -center "udriver: $1"
+    fi
+}
+
+echo "=== $(date '+%Y-%m-%d %H:%M:%S') starting udriver from $REPO" >>"$LOG"
+
+if ! command -v uv >/dev/null 2>&1; then
+    error "Could not find uv. Install it, or add it to PATH in $0"
+    exit 1
+fi
+
+cd "$REPO" || { error "Could not change to $REPO"; exit 1; }
+
+uv run scripts/udriver "$@" >>"$LOG" 2>&1
+status=$?
+if [ $status -ne 0 ]; then
+    error "udriver exited with an error (status $status). See $LOG"
+fi
+exit $status
