@@ -97,7 +97,12 @@ class RunHandler(websocket.WebSocketHandler):
         self._send_frame()
 
     def get_last_frame(self):
-        self.get_frame(self.ffp.num_frames)
+        nframes = self.ffp.num_frames
+        if nframes == 0:
+            # Frames are one-based. As for an incomplete read, send no data.
+            self.write_message(b'', binary=True)
+        else:
+            self.get_frame(nframes)
 
     def get_nframes(self):
         """
