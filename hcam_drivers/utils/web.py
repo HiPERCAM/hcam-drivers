@@ -10,6 +10,7 @@ import yaml
 from tornado.web import RequestHandler
 from tornado.escape import json_encode
 from astropy.io import fits
+from astropy.io.fits.header import BLOCK_SIZE
 from astropy.utils.decorators import lazyproperty
 from six.moves import urllib
 
@@ -90,20 +91,39 @@ class FastFITSPipe:
             num = self.hdr['NAXIS3']
             if num == 0:
                 raise ValueError('run still in progress')
-        except (KeyError, ValueError) as err:
+        except (KeyError, ValueError):
             # try and use ESO fileserver if it is running
             try:
                 num = getLastFrameNumber()
             except Exception:
-                # last, desperate, chance to try to guess from the filesize
-                current_size = os.stat(self._fileobj.name).st_size
-                # cant use integer division because timestamps are buffered and 2800 fits
-                # block size causes trouble. Also, for some crazy reason the filesize
-                # from os.stat seems to be the header size and multiple of the frame
-                # size *without the timing bytes*. I don't understand this, but still...
-                data_size = current_size - self.header_bytesize
-                num = int(round(data_size / (self.framesize - 36)))
+                num = self._frames_from_file()
         return num
+
+    def _frames_from_file(self):
+        """Estimate the number of complete frames without moving the reader."""
+        f = self._fileobj
+        position = f.tell()
+        try:
+            start = self.header_bytesize
+            size = self.framesize
+            f.seek(0, os.SEEK_END)
+            data_size = max(0, f.tell() - start)
+            # Use the same stride as seek_frame, including the timing words.
+            count, remainder = divmod(data_size, size)
+
+            # FITS pads the last block with zeros. For small frames this
+            # can look like several extra frames. A real frame includes an
+            # encoded timestamp, so even a blank image is not all zeros.
+            if data_size and data_size % BLOCK_SIZE == 0 and size < BLOCK_SIZE:
+                f.seek(start + data_size - BLOCK_SIZE)
+                block = f.read(BLOCK_SIZE)
+                end = BLOCK_SIZE - remainder
+                while end >= size and not any(block[end - size:end]):
+                    count -= 1
+                    end -= size
+            return count
+        finally:
+            f.seek(position)
 
     @lazyproperty
     def hdr(self):
